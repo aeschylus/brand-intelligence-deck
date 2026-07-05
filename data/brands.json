@@ -1,0 +1,20 @@
+[
+  {
+    "id": "brand_notion",
+    "name": "Notion",
+    "slug": "notion",
+    "description": "The all-in-one workspace for notes, tasks, wikis, and databases",
+    "color": "#000000",
+    "keywords": ["Notion", "notion.so", "@NotionHQ"],
+    "createdAt": "2026-07-05T00:00:00Z"
+  },
+  {
+    "id": "brand_linear",
+    "name": "Linear",
+    "slug": "linear",
+    "description": "Issue tracking built for modern software teams",
+    "color": "#5e6ad2",
+    "keywords": ["Linear", "linear.app", "@linear"],
+    "createdAt": "2026-07-05T00:00:00Z"
+  }
+]
