@@ -10,10 +10,11 @@ type Props = { params: Promise<{ brandId: string }> };
 
 export default async function BrandPage({ params }: Props) {
   const { brandId } = await params;
-  const brand = getBrand(brandId);
+  const [brand, decks] = await Promise.all([
+    getBrand(brandId),
+    getDecksByBrand(brandId),
+  ]);
   if (!brand) notFound();
-
-  const decks = getDecksByBrand(brandId);
 
   return (
     <div className="min-h-screen bg-zinc-50">

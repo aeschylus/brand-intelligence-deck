@@ -4,11 +4,13 @@ import { gatherForBrand } from "@/lib/gather";
 import { generateDeck } from "@/lib/deck-generator";
 import { currentWeekHorizon } from "@/lib/time";
 
+export const dynamic = "force-dynamic";
+
 type Params = { params: Promise<{ brandId: string }> };
 
 export async function POST(req: NextRequest, { params }: Params) {
   const { brandId } = await params;
-  const brand = getBrand(brandId);
+  const brand = await getBrand(brandId);
   if (!brand) {
     return NextResponse.json({ error: "Brand not found" }, { status: 404 });
   }
@@ -18,7 +20,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   try {
     const result = await gatherForBrand(brand, horizon);
     const deck = generateDeck(brand, result);
-    upsertDeck(deck);
+    await upsertDeck(deck);
     return NextResponse.json(deck, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";

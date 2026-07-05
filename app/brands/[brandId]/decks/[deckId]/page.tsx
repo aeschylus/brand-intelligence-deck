@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getBrand, getDeck } from "@/lib/store";
-import { DeckSlide } from "@/lib/types";
 import SlideViewer from "@/app/components/SlideViewer";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +9,7 @@ type Props = { params: Promise<{ brandId: string; deckId: string }> };
 
 export default async function DeckPage({ params }: Props) {
   const { brandId, deckId } = await params;
-  const brand = getBrand(brandId);
-  const deck = getDeck(deckId);
+  const [brand, deck] = await Promise.all([getBrand(brandId), getDeck(deckId)]);
   if (!brand || !deck) notFound();
 
   return (

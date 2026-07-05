@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { nanoid } from "nanoid";
 import { readBrands, upsertBrand } from "@/lib/store";
-import { Brand } from "@/lib/types";
+import { Brand, SCHEMA_VERSION } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const brands = readBrands();
+  const brands = await readBrands();
   return NextResponse.json(brands);
 }
 
@@ -29,8 +31,9 @@ export async function POST(req: NextRequest) {
     color: color ?? "#6366f1",
     keywords: keywords?.length ? keywords : [name.trim()],
     createdAt: new Date().toISOString(),
+    schemaVersion: SCHEMA_VERSION,
   };
 
-  upsertBrand(brand);
+  await upsertBrand(brand);
   return NextResponse.json(brand, { status: 201 });
 }

@@ -1,12 +1,20 @@
-import { readBrands } from "@/lib/store";
-import { getDecksByBrand } from "@/lib/store";
+import { readBrands, getDecksByBrand } from "@/lib/store";
 import BrandCard from "./components/BrandCard";
 import AddBrandForm from "./components/AddBrandForm";
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
-  const brands = readBrands();
+export default async function HomePage() {
+  const brands = await readBrands();
+
+  // Fetch deck counts in parallel
+  const deckCountEntries = await Promise.all(
+    brands.map(async (brand) => {
+      const decks = await getDecksByBrand(brand.id);
+      return [brand.id, decks.length] as const;
+    })
+  );
+  const deckCounts = Object.fromEntries(deckCountEntries);
 
   return (
     <div className="min-h-screen bg-zinc-50">
@@ -45,14 +53,18 @@ export default function HomePage() {
               <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-400">
                 {brands.length} {brands.length === 1 ? "brand" : "brands"} tracked
               </h2>
+              <p className="text-xs text-zinc-400">
+                Click a brand to view weekly decks
+              </p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {brands.map((brand) => {
-                const decks = getDecksByBrand(brand.id);
-                return (
-                  <BrandCard key={brand.id} brand={brand} deckCount={decks.length} />
-                );
-              })}
+              {brands.map((brand) => (
+                <BrandCard
+                  key={brand.id}
+                  brand={brand}
+                  deckCount={deckCounts[brand.id] ?? 0}
+                />
+              ))}
             </div>
           </>
         )}

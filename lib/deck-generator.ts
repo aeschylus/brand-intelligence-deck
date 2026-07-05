@@ -5,10 +5,13 @@
  */
 
 import { nanoid } from "nanoid";
-import { Brand, Deck, DeckSlide, GatherResult, Mention } from "./types";
+import {
+  Brand, Deck, DeckSlide, GatherResult, Mention,
+  Sentiment, SCHEMA_VERSION,
+} from "./types";
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Helpers — all pure functions
 // ---------------------------------------------------------------------------
 
 const topNSources = (mentions: Mention[], n: number): string[] => {
@@ -33,14 +36,41 @@ const mentionCountBySource = (mentions: Mention[]): string =>
     .map(([src, n]) => `${src} (${n})`)
     .join(", ");
 
+const sentimentBreakdown = (mentions: Mention[]): Record<Sentiment, number> => {
+  const counts: Record<Sentiment, number> = { positive: 0, negative: 0, neutral: 0, mixed: 0 };
+  for (const m of mentions) {
+    counts[m.sentiment] = (counts[m.sentiment] ?? 0) + 1;
+  }
+  return counts;
+};
+
+const overallSentiment = (breakdown: Record<Sentiment, number>): Sentiment => {
+  const { positive, negative, neutral, mixed } = breakdown;
+  const total = positive + negative + neutral + mixed;
+  if (total === 0) return "neutral";
+  const posRatio = (positive + mixed * 0.5) / total;
+  const negRatio = (negative + mixed * 0.5) / total;
+  if (posRatio > 0.6) return "positive";
+  if (negRatio > 0.6) return "negative";
+  if (positive > 0 && negative > 0) return "mixed";
+  return "neutral";
+};
+
+const sentimentIcon = (s: Sentiment): string => {
+  const icons: Record<Sentiment, string> = {
+    positive: "↑",
+    negative: "↓",
+    neutral: "→",
+    mixed: "↕",
+  };
+  return icons[s];
+};
+
 // ---------------------------------------------------------------------------
 // Slide builders — each is a pure function
 // ---------------------------------------------------------------------------
 
-const buildOverviewSlide = (
-  brand: Brand,
-  result: GatherResult
-): DeckSlide => ({
+const buildOverviewSlide = (brand: Brand, result: GatherResult): DeckSlide => ({
   type: "overview",
   title: `${brand.name} — Weekly Intelligence`,
   subtitle: result.horizon.label,
@@ -49,115 +79,118 @@ const buildOverviewSlide = (
     "",
     `Keywords tracked: ${brand.keywords.join(", ")}.`,
     "",
-    brand.description ?? "",
+    brand.description
+      ? `About: ${brand.description}`
+      : `Tracking online conversations about ${brand.name}.`,
   ]
     .join("\n")
     .trim(),
+  schemaVersion: SCHEMA_VERSION,
 });
 
-const buildMentionsSlide = (
-  brand: Brand,
-  result: GatherResult
-): DeckSlide => ({
+const buildMentionsSlide = (brand: Brand, result: GatherResult): DeckSlide => ({
   type: "mentions",
   title: "Top Mentions This Week",
-  content: `${result.mentions.length} total mentions across: ${mentionCountBySource(result.mentions)}`,
+  subtitle: `${result.mentions.length} total across ${topNSources(result.mentions, 5).length} sources`,
+  content: `Distribution by source: ${mentionCountBySource(result.mentions)}`,
   mentions: result.mentions.slice(0, 6),
+  schemaVersion: SCHEMA_VERSION,
 });
 
-const buildSentimentSlide = (
-  brand: Brand,
-  result: GatherResult
-): DeckSlide => {
-  // Naïve keyword-based sentiment (real impl would use an LLM or VADER)
-  const positiveWords = [
-    "strong", "positive", "growth", "success", "popular", "trending", "love",
-    "great", "excellent", "climbed", "top",
-  ];
-  const negativeWords = [
-    "decline", "problem", "issue", "complaint", "poor", "criticism", "bad",
-    "fail", "negative", "loss",
-  ];
-
-  const score = result.mentions.reduce((acc, m) => {
-    const text = `${m.title} ${m.snippet}`.toLowerCase();
-    const pos = positiveWords.filter((w) => text.includes(w)).length;
-    const neg = negativeWords.filter((w) => text.includes(w)).length;
-    return acc + pos - neg;
-  }, 0);
-
-  const label =
-    score > 2 ? "Positive" : score < -2 ? "Negative" : "Neutral";
-  const emoji = score > 2 ? "↑" : score < -2 ? "↓" : "→";
+const buildSentimentSlide = (brand: Brand, result: GatherResult): DeckSlide => {
+  const breakdown = sentimentBreakdown(result.mentions);
+  const overall = overallSentiment(breakdown);
+  const icon = sentimentIcon(overall);
+  const total = result.mentions.length;
+  const pct = (n: number) => total > 0 ? `${Math.round((n / total) * 100)}%` : "0%";
 
   return {
     type: "sentiment",
     title: "Sentiment Overview",
-    subtitle: `${emoji} ${label} this week`,
+    subtitle: `${icon} ${overall.charAt(0).toUpperCase() + overall.slice(1)} this week`,
     content: [
-      `Overall sentiment for **${brand.name}** skews **${label.toLowerCase()}** based on ${result.mentions.length} mentions.`,
+      `Overall sentiment for **${brand.name}** skews **${overall}** based on ${total} mentions.`,
       "",
-      "Positive signals: strong engagement, community growth, product praise.",
-      "Watch areas: pricing feedback, feature requests.",
+      `Positive: ${breakdown.positive} mentions (${pct(breakdown.positive)})`,
+      `Negative: ${breakdown.negative} mentions (${pct(breakdown.negative)})`,
+      `Neutral: ${breakdown.neutral} mentions (${pct(breakdown.neutral)})`,
+      `Mixed: ${breakdown.mixed} mentions (${pct(breakdown.mixed)})`,
+      "",
+      overall === "positive"
+        ? "Strong positive signals: community engagement and product satisfaction dominate."
+        : overall === "negative"
+        ? "Watch areas: negative sentiment is elevated — investigate complaints and recurring issues."
+        : "Balanced conversation: mix of praise and constructive criticism.",
     ].join("\n"),
+    sentimentBreakdown: breakdown,
+    schemaVersion: SCHEMA_VERSION,
   };
 };
 
-const buildChangesSlide = (
-  brand: Brand,
-  result: GatherResult
-): DeckSlide => ({
-  type: "changes",
-  title: "What Changed This Week",
-  content: [
-    `Sources newly active: **${topNSources(result.mentions, 3).join(", ")}**`,
-    "",
-    "Key themes emerging from conversations:",
-    ...result.mentions
-      .slice(0, 3)
-      .map((m) => `- **${m.title}** (${m.source})`),
-  ].join("\n"),
-  mentions: result.mentions.slice(0, 3),
-});
+const buildChangesSlide = (brand: Brand, result: GatherResult): DeckSlide => {
+  const topSrcs = topNSources(result.mentions, 3);
+  const topMentions = result.mentions.slice(0, 4);
+  return {
+    type: "changes",
+    title: "What Changed This Week",
+    subtitle: "Key themes and emerging conversations",
+    content: [
+      `Most active sources: **${topSrcs.join(", ")}**`,
+      "",
+      "Key themes from conversations this week:",
+      ...topMentions.map((m) => `- **${m.title}** (${m.source})`),
+    ].join("\n"),
+    mentions: topMentions,
+    schemaVersion: SCHEMA_VERSION,
+  };
+};
 
-const buildSummarySlide = (
-  brand: Brand,
-  result: GatherResult
-): DeckSlide => ({
-  type: "summary",
-  title: "Summary & Recommendations",
-  content: [
-    `**${brand.name}** had **${result.mentions.length} mentions** this week across ${topNSources(result.mentions, 5).length} sources.`,
-    "",
-    "**Recommended actions:**",
-    "- Monitor trending threads on Reddit and Twitter for emerging issues",
-    "- Engage with positive G2/review-site feedback to build social proof",
-    "- Prepare response strategy for any negative sentiment clusters",
-    "",
-    `Next weekly horizon will begin: **${result.horizon.weekEnd}**`,
-  ].join("\n"),
-});
+const buildSummarySlide = (brand: Brand, result: GatherResult): DeckSlide => {
+  const breakdown = sentimentBreakdown(result.mentions);
+  const overall = overallSentiment(breakdown);
+  return {
+    type: "summary",
+    title: "Summary & Recommendations",
+    content: [
+      `**${brand.name}** had **${result.mentions.length} mentions** this week across ${topNSources(result.mentions, 5).length} sources.`,
+      "",
+      `Overall sentiment: **${overall}**`,
+      "",
+      "**Recommended actions:**",
+      "- Monitor trending threads on Reddit and social media for emerging issues",
+      "- Engage with positive review-site feedback to build social proof",
+      overall === "negative" || overall === "mixed"
+        ? "- Prepare response strategy for negative sentiment clusters"
+        : "- Amplify positive coverage through owned channels",
+      "",
+      `Next weekly horizon will begin: **${result.horizon.weekEnd}**`,
+    ].join("\n"),
+    schemaVersion: SCHEMA_VERSION,
+  };
+};
 
 // ---------------------------------------------------------------------------
 // Main generator
 // ---------------------------------------------------------------------------
 
-export const generateDeck = (
-  brand: Brand,
-  result: GatherResult
-): Deck => ({
-  id: nanoid(),
-  brandId: brand.id,
-  horizon: result.horizon,
-  slides: [
-    buildOverviewSlide(brand, result),
-    buildMentionsSlide(brand, result),
-    buildSentimentSlide(brand, result),
-    buildChangesSlide(brand, result),
-    buildSummarySlide(brand, result),
-  ],
-  mentionCount: result.mentions.length,
-  topSources: topNSources(result.mentions, 5),
-  generatedAt: new Date().toISOString(),
-  status: "ready",
-});
+export const generateDeck = (brand: Brand, result: GatherResult): Deck => {
+  const breakdown = sentimentBreakdown(result.mentions);
+  return {
+    id: nanoid(),
+    brandId: brand.id,
+    horizon: result.horizon,
+    slides: [
+      buildOverviewSlide(brand, result),
+      buildMentionsSlide(brand, result),
+      buildSentimentSlide(brand, result),
+      buildChangesSlide(brand, result),
+      buildSummarySlide(brand, result),
+    ],
+    mentionCount: result.mentions.length,
+    topSources: topNSources(result.mentions, 5),
+    sentimentSummary: breakdown,
+    generatedAt: new Date().toISOString(),
+    status: "ready",
+    schemaVersion: SCHEMA_VERSION,
+  };
+};
